@@ -38,23 +38,57 @@ init_db()
 whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
 nlp = spacy.load("es_core_news_sm")
 
+# Diccionario global para rastrear el progreso { 'nombre_archivo': porcentaje }
+transcription_progress = {}
+
 # --- LÓGICA DE GRABACIÓN Y PROCESAMIENTO ---
 def procesar_ia(audio_path, radio_nombre):
-    """Transcripción, Entidades y Resumen"""
+
+    filename_raw = os.path.basename(audio_path)
+    file_id = filename_raw.replace('.', '_').replace(' ', '_')
+    
+    transcription_progress[file_id] = 1 # Iniciamos rastreo
+
     txt_path = audio_path.replace(".mp3", ".txt")
-    segments, _ = whisper_model.transcribe(audio_path, beam_size=5)
-    texto_completo = " ".join([s.text for s in segments])
-    
-    doc = nlp(texto_completo)
-    entidades = [f"{ent.text} ({ent.label_})" for ent in doc.ents]
-    palabras_clave = [token.text for token in doc if token.is_alpha and not token.is_stop][:20]
-    
-    with open(txt_path, "w", encoding="utf-8") as f:
-        f.write(f"REPORTE DE GRABACIÓN - {radio_nombre}\n")
-        f.write(f"FECHA: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n")
-        f.write(f"TRANSCRIPCIÓN:\n{texto_completo}\n\n")
-        f.write(f"ENTIDADES DETECTADAS:\n{', '.join(entidades)}\n\n")
-        f.write(f"PALABRAS CLAVE:\n{', '.join(palabras_clave)}")
+
+    try:
+        segments, info = whisper_model.transcribe(audio_path, beam_size=5)
+        list_text = [] # Usar lista es más eficiente y seguro que +=
+        duration = info.duration
+
+        for segment in segments:
+                # Aseguramos que sea string
+                texto_segmento = str(segment.text)
+                list_text.append(texto_segmento)
+                
+                # Cálculo de progreso
+                if duration > 0:
+                    percent = int((segment.end / duration) * 100)
+                    transcription_progress[file_id] = min(percent, 99)
+                    print(f"Progreso {file_id}: {percent}%")
+            
+                full_text = "".join(list_text)
+
+
+                """Transcripción, Entidades y Resumen"""
+                
+                doc = nlp(full_text)
+                entidades = [f"{ent.text} ({ent.label_})" for ent in doc.ents]
+                palabras_clave = [token.text for token in doc if token.is_alpha and not token.is_stop][:20]
+                
+                with open(txt_path, "w", encoding="utf-8") as f:
+                    f.write(f"REPORTE DE GRABACIÓN - {radio_nombre}\n")
+                    f.write(f"FECHA: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n")
+                    f.write(f"TRANSCRIPCIÓN:\n{full_text}\n\n")
+                    f.write(f"ENTIDADES DETECTADAS:\n{', '.join(entidades)}\n\n")
+                    f.write(f"PALABRAS CLAVE:\n{', '.join(palabras_clave)}")
+
+                transcription_progress[file_id] = 100
+
+    except Exception as e:
+        print(f"Error en procesar_ia: {e}")
+        transcription_progress[file_id] = 0 # Marcar error
+
 
 def ejecutar_grabacion(url, duracion_min, nombre):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
@@ -73,6 +107,16 @@ job_stores = {'default': SQLAlchemyJobStore(url=f'sqlite:///{DB_PATH}')}
 scheduler = BackgroundScheduler(jobstores=job_stores)
 scheduler.start()
 
+def obtener_temperatura():
+    try:
+        # Comando específico para leer la temperatura de la CPU en Raspberry Pi
+        with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
+            temp_raw = int(f.read())
+            return round(temp_raw / 1000.0, 1)
+    except:
+        return "N/A"
+
+
 # --- RUTAS FLASK ---
 @app.route('/')
 def index():
@@ -84,8 +128,29 @@ def index():
     tareas = cursor.fetchall()
     conn.close()
     
-    archivos = [f for f in os.listdir(RECORDINGS_DIR) if f.endswith(".mp3")]
-    return render_template('index.html', radios=radios, tareas=tareas, archivos=archivos)
+# Creamos una lista de diccionarios con la info de cada archivo
+    archivos_info = []
+    for f in os.listdir(RECORDINGS_DIR):
+        if f.endswith(".mp3"):
+            txt_file = f.replace(".mp3", ".txt")
+            existe_txt = os.path.exists(os.path.join(RECORDINGS_DIR, txt_file))
+            archivos_info.append({
+                'nombre': f,
+                'tiene_txt': existe_txt
+            })
+
+    temp = obtener_temperatura()
+
+    return render_template('index.html', radios=radios, tareas=tareas, archivos=archivos_info, temp=temp)
+
+@app.route('/get_progress')
+def get_progress():
+        """ Ruta para que el navegador pregunte el estado actual """
+        return transcription_progress
+
+@app.route('/get_temp')
+def get_temp():
+    return {"temp": obtener_temperatura()}
 
 @app.route('/add_radio', methods=['POST'])
 def add_radio():
@@ -110,14 +175,43 @@ def programar():
     radio = cursor.fetchone()
     
     h, m = hora.split(":")
-    # Programación en el Scheduler
-    scheduler.add_job(ejecutar_grabacion, 'cron', day_of_week=dia, hour=h, minute=m, 
-                      args=[radio[1], duracion, radio[0]])
-    
+
+    # Creamos un ID único para el scheduler (ej: "tarea_15")
+    # Primero insertamos en DB para obtener el ID real
     cursor.execute("INSERT INTO tareas (radio_id, dia_semana, hora, duracion) VALUES (?,?,?,?)",
                    (radio_id, dia, hora, duracion))
+    tarea_id = cursor.lastrowid
     conn.commit()
     conn.close()
+
+    # Programamos usando el ID de la base de datos como identificador
+    scheduler.add_job(
+        ejecutar_grabacion, 
+        'cron', 
+        day_of_week=dia, 
+        hour=h, 
+        minute=m, 
+        id=f"job_{tarea_id}", # ID único para poder borrarlo luego
+        args=[radio[1], duracion, radio[0]]
+    )
+    
+    return redirect('/')
+    
+@app.route('/eliminar_tarea/<int:id>')
+def eliminar_tarea(id):
+    # 1. Eliminar del Scheduler
+    try:
+        scheduler.remove_job(f"job_{id}")
+    except:
+        pass # Por si el job no existe o ya se ejecutó si era de una única vez
+
+    # 2. Eliminar de la Base de Datos
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM tareas WHERE id=?", (id,))
+    conn.commit()
+    conn.close()
+    
     return redirect('/')
 
 @app.route('/descargar/<path:filename>')

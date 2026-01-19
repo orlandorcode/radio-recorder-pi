@@ -6,23 +6,30 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="bg-light text-dark">
-    <div class="container py-4">
-        <h2 class="mb-4">📻 Radio Server Pi 4</h2>
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>📻 Radio Server Pi 4</h2>
+        <div class="card px-3 py-1 shadow-sm {% if temp != 'N/A' and temp > 75 %}bg-danger text-white{% else %}bg-white{% endif %}">
+            <small class="text-muted {% if temp != 'N/A' and temp > 75 %}text-white{% endif %}">Temperatura CPU</small>
+            <div class="h5 mb-0">{{ temp }}°C</div>
+        </div>
+    </div>
+
 
         <div class="row">
             <div class="col-md-4">
                 <div class="card p-3 mb-4 shadow-sm">
                     <h5>Agregar Nueva Radio</h5>
-                    <form action="/add_radio" method="POST">
+                    <form action="/add_radio" id="form-add-radio" method="POST">
                         <input type="text" name="nombre" placeholder="Nombre" class="form-control mb-2" required>
                         <input type="text" name="url" placeholder="URL Stream" class="form-control mb-2" required>
                         <button class="btn btn-primary w-100">Guardar Radio</button>
                     </form>
                 </div>
 
-                <div class="card p-3 shadow-sm">
+                <div class="card p-3 mb-4 shadow-sm">
                     <h5>Programar Grabación</h5>
-                    <form action="/programar" method="POST">
+                    <form action="/programar" id="form-programar" method="POST">
                         <select name="radio_id" class="form-select mb-2">
                             {% for r in radios %} <option value="{{r[0]}}">{{r[1]}}</option> {% endfor %}
                         </select>
@@ -39,40 +46,201 @@
             </div>
 
             <div class="col-md-8">
+
                 <div class="card p-3 mb-4 shadow-sm">
-                    <h5>Radios y Escucha en Vivo</h5>
-                    <div class="row">
-                        {% for r in radios %}
-                        <div class="col-6 mb-3">
-                            <strong>{{ r[1] }}</strong>
-                            <audio controls class="w-100 mt-1"> <source src="{{r[2]}}" type="audio/mpeg"> </audio>
-                        </div>
-                        {% endfor %}
+                    <h5>📻 Escuchar en Vivo</h5>
+                    <div class="input-group mb-3">
+                        <select id="radio-selector" class="form-select">
+                            <option value="" selected disabled>Selecciona una emisora...</option>
+                            {% for r in radios %}
+                                <option value="{{ r[2] }}">{{ r[1] }}</option>
+                            {% endfor %}
+                        </select>
+                        <button id="btn-play" class="btn btn-success" type="button">▶ Play</button>
+                        <button id="btn-stop" class="btn btn-danger" type="button">⏹ Stop</button>
                     </div>
+                    <audio id="main-audio-player" style="display:none;"></audio>
+                    <div id="playing-status" class="small text-muted text-center">Silencio</div>
                 </div>
 
-                <div class="card p-3 shadow-sm">
-                    <h5>Archivos (Audio y Transcripciones)</h5>
+                <div class="card p-3 mb-4 shadow-sm">
+                    <h5>📅 Programación Activa</h5>
                     <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead><tr><th>Nombre</th><th>Acciones</th></tr></thead>
-                            <tbody>
-                                {% for a in archivos %}
+                        <table class="table table-sm">
+                            <thead>
                                 <tr>
-                                    <td>{{ a }}</td>
+                                    <th>Radio</th>
+                                    <th>Días</th>
+                                    <th>Hora</th>
+                                    <th>Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for t in tareas %}
+                                <tr>
+                                    <td>{{ t[1] }}</td>
+                                    <td><small>{{ t[2] }}</small></td>
+                                    <td>{{ t[3] }} ({{ t[4] }} min)</td>
                                     <td>
-                                        <a href="/descargar/{{a}}" class="btn btn-sm btn-info">Audio</a>
-                                        <a href="/descargar/{{a.replace('.mp3', '.txt')}}" class="btn btn-sm btn-secondary">TXT</a>
-                                        <a href="/borrar/{{a}}" class="btn btn-sm btn-danger">X</a>
+                                        <a href="/eliminar_tarea/{{ t[0] }}" class="btn btn-sm btn-outline-danger" title="Cancelar programación">
+                                            &times;
+                                        </a>
                                     </td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
+                    {% if not tareas %}
+                        <p class="text-muted small text-center">No hay grabaciones programadas.</p>
+                    {% endif %}
+                </div>
+
+                <div class="card p-3 mb-4 shadow-sm">
+                    <h5>Archivos (Audio y Transcripciones)</h5>
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead><tr><th>Nombre</th><th>Acciones</th></tr></thead>
+                            <tbody>
+
+
+{% for a in archivos %}
+    {% set file_id = a.nombre.replace('.', '_').replace(' ', '_') %}
+    <tr>
+        <td>{{ a.nombre }}</td>
+        <td>
+            <div class="d-flex flex-column">
+                <div class="d-flex align-items-center mb-1">
+                    <a href="/descargar/{{ a.nombre }}" class="btn btn-sm btn-info me-1">Audio</a>
+                    
+                    <div id="container-{{ file_id }}" 
+                         style="display: {{ 'block' if a.tiene_txt else 'none' }};">
+                        <a href="/descargar/{{ a.nombre.replace('.mp3', '.txt') }}" class="btn btn-sm btn-secondary me-1">TXT</a>
+                    </div>
+                    
+                    <a href="/borrar/{{ a.nombre }}" class="btn btn-sm btn-danger">X</a>
+                </div>
+
+                <div class="progress mt-1" id="prog-wrapper-{{ file_id }}" style="height: 12px; display: none;">
+                    <div id="bar-{{ file_id }}" 
+                         class="progress-bar progress-bar-striped progress-bar-animated bg-success" 
+                         role="progressbar" style="width: 0%;">0%</div>
+                </div>
+            </div>
+        </td>
+    </tr>
+{% endfor %}
+                                
+</tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+  </div>
+
+
+<script>
+function updateProgress() {
+    fetch('/get_progress')
+        .then(response => response.json())
+        .then(data => {
+            for (const fileId in data) {
+                const percent = data[fileId];
+                const bar = document.getElementById('bar-' + fileId);
+                const wrapper = document.getElementById('prog-wrapper-' + fileId);
+                const btnContainer = document.getElementById('container-' + fileId);
+
+                if (bar) {
+                    if (percent >= 1 && percent < 100) {
+                        // MOSTRAR BARRA, OCULTAR BOTÓN
+                        wrapper.style.display = 'flex';
+                        btnContainer.style.display = 'none';
+                        
+                        bar.style.width = percent + '%';
+                        bar.innerText = percent + '%';
+                    } 
+                    else if (percent >= 100) {
+                        // OCULTAR BARRA, MOSTRAR BOTÓN
+                        wrapper.style.display = 'none';
+                        btnContainer.style.display = 'block';
+                    }
+                }
+            }
+        });
+}
+setInterval(updateProgress, 10000);
+
+function actualizarTemp() {
+    fetch('/get_temp')
+        .then(response => response.json())
+        .then(data => {
+            const tempDiv = document.querySelector('.h5.mb-0');
+            tempDiv.innerText = data.temp + "°C";
+            
+            // Cambiar color si quema
+            const card = tempDiv.parentElement;
+            if (data.temp > 75) {
+                card.classList.replace('bg-white', 'bg-danger');
+                card.classList.add('text-white');
+            } else {
+                card.classList.replace('bg-danger', 'bg-white');
+                card.classList.remove('text-white');
+            }
+        });
+}
+setInterval(actualizarTemp, 5000); // Actualiza cada 5 segundos
+
+</script>
+
+
+<script>
+// --- LÓGICA DE AUDIO ÚNICO ---
+const audioPlayer = document.getElementById('main-audio-player');
+const btnPlay = document.getElementById('btn-play');
+const btnStop = document.getElementById('btn-stop');
+const selector = document.getElementById('radio-selector');
+const statusText = document.getElementById('playing-status');
+
+btnPlay.addEventListener('click', () => {
+    const streamUrl = selector.value;
+    if (streamUrl) {
+        audioPlayer.src = streamUrl;
+        audioPlayer.play();
+        const radioName = selector.options[selector.selectedIndex].text;
+        statusText.innerText = "Reproduciendo: " + radioName;
+    }
+});
+
+btnStop.addEventListener('click', () => {
+    audioPlayer.pause();
+    audioPlayer.src = "";
+    statusText.innerText = "Silencio";
+});
+
+// --- LÓGICA AJAX PARA FORMULARIOS (No refresh) ---
+function handleFormSubmit(event, formId) {
+    event.preventDefault(); // Evita que la página se recargue
+    const formData = new FormData(event.target);
+    
+    fetch(event.target.action, {
+        method: 'POST',
+        body: formData
+    }).then(response => {
+        if (response.ok) {
+            alert("Acción realizada con éxito");
+            // Aquí puedes llamar a una función para actualizar la lista de tareas/radios
+            // sin refrescar, o simplemente limpiar el formulario.
+            event.target.reset();
+        }
+    });
+}
+
+// Asignar a los formularios (Asegúrate de ponerles ID a tus forms)
+document.getElementById('form-add-radio')?.addEventListener('submit', (e) => handleFormSubmit(e));
+document.getElementById('form-programar')?.addEventListener('submit', (e) => handleFormSubmit(e));
+</script>
+
 </body>
 </html>
