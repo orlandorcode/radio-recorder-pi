@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Radio Pi Manager</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light text-dark">
+    <div class="container py-4">
+        <h2 class="mb-4">📻 Radio Server Pi 4</h2>
+
+        <div class="row">
+            <div class="col-md-4">
+                <div class="card p-3 mb-4 shadow-sm">
+                    <h5>Agregar Nueva Radio</h5>
+                    <form action="/add_radio" method="POST">
+                        <input type="text" name="nombre" placeholder="Nombre" class="form-control mb-2" required>
+                        <input type="text" name="url" placeholder="URL Stream" class="form-control mb-2" required>
+                        <button class="btn btn-primary w-100">Guardar Radio</button>
+                    </form>
+                </div>
+
+                <div class="card p-3 shadow-sm">
+                    <h5>Programar Grabación</h5>
+                    <form action="/programar" method="POST">
+                        <select name="radio_id" class="form-select mb-2">
+                            {% for r in radios %} <option value="{{r[0]}}">{{r[1]}}</option> {% endfor %}
+                        </select>
+                        <select name="dia" class="form-select mb-2">
+                            <option value="mon-fri">Lunes a Viernes</option>
+                            <option value="*">Todos los días</option>
+                            <option value="sun">Domingos</option>
+                        </select>
+                        <input type="time" name="hora" class="form-control mb-2" required>
+                        <input type="number" name="duracion" placeholder="Minutos" class="form-control mb-2" required>
+                        <button class="btn btn-success w-100">Agendar</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="col-md-8">
+                <div class="card p-3 mb-4 shadow-sm">
+                    <h5>Radios y Escucha en Vivo</h5>
+                    <div class="row">
+                        {% for r in radios %}
+                        <div class="col-6 mb-3">
+                            <strong>{{ r[1] }}</strong>
+                            <audio controls class="w-100 mt-1"> <source src="{{r[2]}}" type="audio/mpeg"> </audio>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="card p-3 shadow-sm">
+                    <h5>Archivos (Audio y Transcripciones)</h5>
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead><tr><th>Nombre</th><th>Acciones</th></tr></thead>
+                            <tbody>
+                                {% for a in archivos %}
+                                <tr>
+                                    <td>{{ a }}</td>
+                                    <td>
+                                        <a href="/descargar/{{a}}" class="btn btn-sm btn-info">Audio</a>
+                                        <a href="/descargar/{{a.replace('.mp3', '.txt')}}" class="btn btn-sm btn-secondary">TXT</a>
+                                        <a href="/borrar/{{a}}" class="btn btn-sm btn-danger">X</a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

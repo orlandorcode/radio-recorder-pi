@@ -1,0 +1,16 @@
+# Ignorar grabaciones y transcripciones
+
+recordings/
+*.mp3
+*.txt
+
+#Ignorar base de datos local
+*.db
+
+#Ignorar entornos virtuales y caché de Python
+venv/
+__pycache__/
+*.pyc
+
+# Ignorar archivos de sistema
+.DS_Store
