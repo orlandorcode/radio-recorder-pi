@@ -1,0 +1,31 @@
+<div class="card p-3 shadow-sm">
+    <h5>📁 Grabaciones Realizadas</h5>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for a in archivos %}
+                <tr>
+                    <td><small>{{ a.nombre }}</small></td>
+                    <td>
+                        <div class="btn-group">
+                            <a href="/descargar/{{a.nombre}}" class="btn btn-sm btn-info">Audio</a>
+                            {% if a.txt_existe %}
+                                <a href="/descargar/{{a.nombre.replace('.mp3', '.txt')}}" class="btn btn-sm btn-secondary">TXT</a>
+                            {% else %}
+                                <span class="badge bg-warning text-dark">IA procesando...</span>
+                            {% endif %}
+                            <a href="/borrar/{{a.nombre}}" class="btn btn-sm btn-danger">X</a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

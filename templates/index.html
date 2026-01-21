@@ -7,14 +7,21 @@
 </head>
 <body class="bg-light text-dark">
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2>📻 Radio Server Pi 4</h2>
-        <div class="card px-3 py-1 shadow-sm {% if temp != 'N/A' and temp > 75 %}bg-danger text-white{% else %}bg-white{% endif %}">
-            <small class="text-muted {% if temp != 'N/A' and temp > 75 %}text-white{% endif %}">Temperatura CPU</small>
-            <div class="h5 mb-0">{{ temp }}°C</div>
-        </div>
-    </div>
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2>📻 Radio Server Pi 4</h2>
+            <div class="d-flex gap-2">
+                <div id="ia-status" class="alert alert-info">
+                    Estado: <span id="ia-status-text">Reposo</span>
+                <br>
+                <small id="ia-queue-text">Tareas en espera: 0</small>
+                </div>
 
+                <div id="temp-card" class="card px-3 py-1 shadow-sm bg-white">
+                    <small class="text-muted">CPU</small>
+                    <div id="cpu-temp" class="h6 mb-0">{{ temp }}°C</div>
+                </div>
+            </div>
+        </div>
 
         <div class="row">
             <div class="col-md-4">
@@ -46,7 +53,6 @@
             </div>
 
             <div class="col-md-8">
-
                 <div class="card p-3 mb-4 shadow-sm">
                     <h5>📻 Escuchar en Vivo</h5>
                     <div class="input-group mb-3">
@@ -96,40 +102,14 @@
                     {% endif %}
                 </div>
 
-                <div class="card p-3 mb-4 shadow-sm">
-                    <h5>Archivos (Audio y Transcripciones)</h5>
-                    <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead><tr><th>Nombre</th><th>Acciones</th></tr></thead>
-                            <tbody>
 
+<div class="card p-3 mb-4 shadow-sm">
+    <h5>📂 Grabaciones Realizadas</h5>
+    <div id="contenedor-grabaciones">
+        <p class="text-muted small">Cargando grabaciones...</p>
+    </div>
+</div>
 
-{% for a in archivos %}
-    {% set file_id = a.nombre.replace('.', '_').replace(' ', '_') %}
-    <tr>
-        <td>{{ a.nombre }}</td>
-        <td>
-            <div class="d-flex flex-column">
-                <div class="d-flex align-items-center mb-1">
-                    <a href="/descargar/{{ a.nombre }}" class="btn btn-sm btn-info me-1">Audio</a>
-                    
-                    <div id="container-{{ file_id }}" 
-                         style="display: {{ 'block' if a.tiene_txt else 'none' }};">
-                        <a href="/descargar/{{ a.nombre.replace('.mp3', '.txt') }}" class="btn btn-sm btn-secondary me-1">TXT</a>
-                    </div>
-                    
-                    <a href="/borrar/{{ a.nombre }}" class="btn btn-sm btn-danger">X</a>
-                </div>
-
-                <div class="progress mt-1" id="prog-wrapper-{{ file_id }}" style="height: 12px; display: none;">
-                    <div id="bar-{{ file_id }}" 
-                         class="progress-bar progress-bar-striped progress-bar-animated bg-success" 
-                         role="progressbar" style="width: 0%;">0%</div>
-                </div>
-            </div>
-        </td>
-    </tr>
-{% endfor %}
                                 
 </tbody>
                         </table>
@@ -176,11 +156,10 @@ function actualizarTemp() {
     fetch('/get_temp')
         .then(response => response.json())
         .then(data => {
-            const tempDiv = document.querySelector('.h5.mb-0');
+            const tempDiv = document.getElementById('cpu-temp'); // Usar el ID exacto
             tempDiv.innerText = data.temp + "°C";
             
-            // Cambiar color si quema
-            const card = tempDiv.parentElement;
+            const card = document.getElementById('temp-card'); // Usar el ID de la tarjeta
             if (data.temp > 75) {
                 card.classList.replace('bg-white', 'bg-danger');
                 card.classList.add('text-white');
@@ -190,7 +169,7 @@ function actualizarTemp() {
             }
         });
 }
-setInterval(actualizarTemp, 5000); // Actualiza cada 5 segundos
+
 
 </script>
 
@@ -240,6 +219,70 @@ function handleFormSubmit(event, formId) {
 // Asignar a los formularios (Asegúrate de ponerles ID a tus forms)
 document.getElementById('form-add-radio')?.addEventListener('submit', (e) => handleFormSubmit(e));
 document.getElementById('form-programar')?.addEventListener('submit', (e) => handleFormSubmit(e));
+
+async function actualizarEstadoIA() {
+    try {
+        const res = await fetch('/status_ia');
+        const data = await res.json();
+        
+        const statusText = document.getElementById('ia-status-text');
+        const queueText = document.getElementById('ia-queue-text');
+        
+        if (data.ocupada) {
+            statusText.innerText = "⚡ Transcribiendo...";
+            statusText.className = "text-warning fw-bold";
+        } else {
+            statusText.innerText = "💤 En espera";
+            statusText.className = ""; 
+        }
+        
+        // Usamos un valor por defecto (0) si la propiedad no llega
+        const tareas = data.pendientes !== undefined ? data.pendientes : 0;
+        queueText.innerText = `Tareas en espera: ${tareas}`;
+    } catch (error) {
+        console.error("Error obteniendo el estado de la IA:", error);
+    }
+}
+
+// Intervalos limpios
+setInterval(actualizarTemp, 5000);
+setInterval(actualizarEstadoIA, 5000);
+
+
+function actualizarTablaArchivos() {
+    fetch('/refresh_files')
+        .then(response => response.text())
+        .then(html => {
+            document.getElementById('contenedor-grabaciones').innerHTML = html;
+        });
+}
+
+// Actualizar la lista de archivos cada 10 segundos
+setInterval(actualizarTablaArchivos, 10000);
+
+// Al cargar la página, ejecutar la función
+document.addEventListener('DOMContentLoaded', () => {
+    actualizarTablaArchivos();
+});
+
+document.getElementById('btn-grabar-ya').onclick = async () => {
+    const selector = document.getElementById('radio-selector');
+    const url = selector.value;
+    const nombre = selector.selectedOptions[0].text;
+    const duracion = document.getElementById('minutos-ya').value;
+
+    if(!url) return alert("Selecciona una radio primero");
+
+    const formData = new FormData();
+    formData.append('url', url);
+    formData.append('nombre', nombre);
+    formData.append('duracion', duracion);
+
+    await fetch('/grabar_ya', { method: 'POST', body: formData });
+    alert("Grabación manual iniciada para " + nombre);
+};
+
+
 </script>
 
 </body>
